@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard Funding BRI</title>
+<link rel="stylesheet" href="style.css">
+<!-- Chart.js untuk grafik (butuh internet saat dibuka) -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<!-- ============ LOGIN ============ -->
+<div id="login" class="login">
+  <form id="loginForm" class="login-box">
+    <img class="brand-logo login-logo" src="assets/bri-logo.png" alt="Logo Bank BRI">
+    <h1>Login Dashboard Funding</h1>
+    <p class="muted">Masuk untuk mencatat aktivitas, mengelola data, dan memantau pencapaian target kinerja RMFT.</p>
+    <div class="seg">
+      <label><input type="radio" name="role" value="pegawai" checked><span>Pegawai</span></label>
+      <label><input type="radio" name="role" value="atasan"><span>Koordinator</span></label>
+    </div>
+    <label id="lgPegWrap">Username / ID Uker<input id="lgPeg" type="text" list="lgPegOptions" autocomplete="off" placeholder="Username / ID Uker" required>
+      <datalist id="lgPegOptions"></datalist>
+    </label>
+    <label id="lgCoordWrap" hidden>Username / ID Koordinator<input id="lgCoord" type="text" autocomplete="username" placeholder="Username / ID Koordinator"></label>
+    <label>Password
+      <span class="pin-input">
+        <input id="lgPin" type="password" autocomplete="current-password" placeholder="Password" required>
+        <button id="togglePin" class="pin-toggle" type="button" aria-label="Tampilkan PIN" aria-pressed="false">
+          <svg class="eye-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M2.5 12s3.4-6 9.5-6 9.5 6 9.5 6-3.4 6-9.5 6-9.5-6-9.5-6Z"></path>
+            <circle cx="12" cy="12" r="2.7"></circle>
+          </svg>
+        </button>
+      </span>
+    </label>
+    <button id="loginSubmit" class="btn primary" type="submit">Masuk</button>
+    <p class="hint">Password Pegawai : 1234 | Password Koordinator : atasan123.</p>
+  </form>
+</div>
+
+<!-- ============ APLIKASI ============ -->
+<div id="app" class="app" hidden>
+  <aside class="side">
+    <div class="brand"><img class="brand-logo sidebar-logo" src="assets/bri-sidebar.png" alt="Bank BRI — Melayani Dengan Setulus Hati"></div>
+    <nav id="nav">
+      <button data-page="input" data-emp>Input Harian</button>
+      <button data-page="dashboard">Dashboard</button>
+      <button data-page="rekap">Rekapitulasi</button>
+      <button data-page="pegawai" data-boss>Data Pegawai</button>
+      <button data-page="riwayat">Riwayat Aktivitas</button>
+    </nav>
+    <div class="who">
+      <b id="whoName"></b><small id="whoSub"></small>
+      <button id="logout" class="btn ghost">Keluar</button>
+    </div>
+  </aside>
+
+  <main>
+    <!-- ===== INPUT HARIAN ===== -->
+    <section id="p-input" class="page" hidden>
+      <h2>Input Harian</h2>
+
+      <div class="card step"><h3><i>1</i>Pegawai</h3><div id="idBox" class="idbox"></div></div>
+
+      <div class="card step"><h3><i>2</i>Tanggal Aktivitas</h3>
+        <input type="date" id="tgl" required>
+      </div>
+
+      <div class="card step"><h3><i>3</i>Target funding</h3>
+        <div class="grid3">
+          <label>Tabungan (Rp)<input class="rp" id="tg_tabungan" inputmode="numeric" placeholder="0"></label>
+          <label>Giro (Rp)<input class="rp" id="tg_giro" inputmode="numeric" placeholder="0"></label>
+          <label>Deposito (Rp)<input class="rp" id="tg_deposito" inputmode="numeric" placeholder="0"></label>
+        </div>
+        <div class="row"><span>Target keseluruhan: <b id="tgTotal">Rp0</b></span>
+          <button class="btn primary" id="saveTarget">Simpan target</button></div>
+        <div id="targetSummary" class="target-summary" hidden aria-live="polite">
+          <h4 id="targetSummaryTitle">Target tersimpan</h4>
+          <div class="target-summary-grid">
+            <div><span>Tabungan</span><b id="savedTabungan">Rp0</b></div>
+            <div><span>Giro</span><b id="savedGiro">Rp0</b></div>
+            <div><span>Deposito</span><b id="savedDeposito">Rp0</b></div>
+            <div class="target-summary-total"><span>Total target</span><b id="savedTotal">Rp0</b></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card step"><h3><i>4</i>Nasabah dan realisasi dana</h3>
+        <div class="grid4">
+          <label>Nama nasabah<input id="nasabah_namaNasabah" list="nasabahSuggestions" autocomplete="off">
+            <datalist id="nasabahSuggestions"></datalist>
+          </label>
+          <label>Tabungan (Rp)<input class="rp ns" id="nasabah_tabungan" inputmode="numeric" placeholder="0"></label>
+          <label>Giro (Rp)<input class="rp ns" id="nasabah_giro" inputmode="numeric" placeholder="0"></label>
+          <label>Deposito (Rp)<input class="rp ns" id="nasabah_deposito" inputmode="numeric" placeholder="0"></label>
+        </div>
+        <div class="row"><span>Total nasabah ini: <b id="nsTotal">Rp0</b></span>
+          <span><button class="btn ghost" data-cancel="nasabah" hidden>Batal</button>
+          <button class="btn primary" data-save="nasabah">Tambah nasabah</button></span></div>
+        <p class="muted">Nama nasabah yang sama pada tanggal yang sama otomatis digabung (dana per produk dijumlahkan).</p>
+        <div class="tw"><table>
+          <thead><tr><th>Nasabah</th><th class="r">Tabungan</th><th class="r">Giro</th><th class="r">Deposito</th><th class="r">Total</th><th></th></tr></thead>
+          <tbody id="list_nasabah"></tbody></table></div>
+        <p id="nsSum" class="sum"></p>
+      </div>
+
+      <div class="card step"><h3><i>5</i>Akuisisi dan peningkatan kualitas alat transaksi</h3>
+        <div class="grid3">
+          <label>Nama merchant / nasabah<input id="akuisisi_namaMerchant" autocomplete="off"></label>
+          <label>Jenis aktivitas / produk<select id="akuisisi_produk"><option value="" selected disabled>Pilih jenis aktivitas / produk</option><option>QRIS</option><option>EDC</option><option>BRImo</option><option>BRILink</option><option>Lainnya</option></select></label>
+          <label>Keterangan<input id="akuisisi_keterangan" autocomplete="off"></label>
+        </div>
+        <div class="row"><span></span><span><button class="btn ghost" data-cancel="akuisisi" hidden>Batal</button>
+          <button class="btn primary" data-save="akuisisi">Tambah aktivitas</button></span></div>
+        <div class="tw"><table><thead><tr><th>Merchant</th><th>Produk</th><th>Keterangan</th><th></th></tr></thead>
+          <tbody id="list_akuisisi"></tbody></table></div>
+      </div>
+
+      <div class="card step"><h3><i>6</i>Referal produk anak perusahaan</h3>
+        <div class="grid3">
+          <label>Nama nasabah<input id="referal_namaNasabah" autocomplete="off"></label>
+          <label>Produk anak perusahaan<select id="referal_produkAnak"><option value="" selected disabled>Pilih produk anak perusahaan</option><option>Kartu Kredit BRI</option><option>BRI Life</option><option>BRI Insurance</option><option>BRI Finance</option><option>Pegadaian</option><option>Lainnya</option></select></label>
+          <label>Status referal<select id="referal_status"><option value="" selected disabled>Pilih status referal</option><option>Prospek</option><option>Dalam proses</option><option>Berhasil</option></select></label>
+        </div>
+        <div class="row"><span></span><span><button class="btn ghost" data-cancel="referal" hidden>Batal</button>
+          <button class="btn primary" data-save="referal">Tambah referal</button></span></div>
+        <div class="tw"><table><thead><tr><th>Nasabah</th><th>Produk</th><th>Status</th><th></th></tr></thead>
+          <tbody id="list_referal"></tbody></table></div>
+      </div>
+      <div class="row"><span></span><button id="finishInput" class="btn primary" type="button">Selesai</button></div>
+    </section>
+
+    <!-- ===== DASHBOARD ===== -->
+    <section id="p-dashboard" class="page" hidden>
+      <div class="dashboard-title">
+        <h2>Dashboard Pencapaian</h2>
+        <div class="dashboard-import" data-boss hidden>
+          <input id="importFundingFile" type="file" accept=".json,application/json" hidden>
+          <button id="importFundingButton" class="btn ghost" type="button">Impor rekap</button>
+        </div>
+      </div>
+      <div class="filters" data-filters></div>
+      <div id="hero"></div>
+      <div id="cards" class="cards"></div>
+      <div class="charts">
+        <div class="card"><h4>Tren realisasi per tanggal</h4><div class="cv"><canvas id="c4"></canvas></div></div>
+        <div class="card"><h4>Komposisi dana</h4><div class="cv"><canvas id="c5"></canvas></div></div>
+      </div>
+      <div class="card"><h4>Pencapaian setiap pegawai per hari</h4><div class="tw" id="dashTable"></div></div>
+    </section>
+
+    <!-- ===== REKAP ===== -->
+    <section id="p-rekap" class="page" hidden>
+      <h2>Rekapitulasi</h2>
+      <div class="seg tabs noprint">
+        <button data-mode="pegawai">Per pegawai</button>
+        <button data-mode="harian">Harian</button>
+        <button data-mode="periode">Periode</button>
+      </div>
+      <div class="filters" data-filters></div>
+      <div class="card">
+        <div class="row noprint"><h4 id="rekapTitle"></h4>
+          <span><button class="btn ghost" id="btnCsv">Ekspor CSV</button>
+          <button class="btn ghost" id="btnPrint">Cetak</button></span></div>
+        <div class="tw" id="rekapTable"></div>
+      </div>
+    </section>
+
+    <!-- ===== DATA PEGAWAI ===== -->
+    <section id="p-pegawai" class="page" hidden>
+      <h2>Data Pegawai</h2>
+      <div class="card">
+        <form id="pgForm" class="grid4">
+          <label>Nama pegawai<input id="pg_nama" autocomplete="off"></label>
+          <label>Kode UKER<input id="pg_uker" autocomplete="off"></label>
+          <label>PIN<input id="pg_pin" placeholder="Kosong = 1234" autocomplete="off"></label>
+          <div class="end"><button type="button" class="btn ghost" id="pgCancel" hidden>Batal</button>
+            <button class="btn primary" id="pgSave">Tambah pegawai</button></div>
+        </form>
+        <div class="tw"><table><thead><tr><th>Nama</th><th>Kode UKER</th><th>PIN</th><th></th></tr></thead>
+          <tbody id="list_pegawai"></tbody></table></div>
+      </div>
+    </section>
+
+    <!-- ===== RIWAYAT ===== -->
+    <section id="p-riwayat" class="page" hidden>
+      <h2>Riwayat Aktivitas</h2>
+      <div class="card"><div class="tw"><table>
+        <thead><tr><th>Waktu</th><th>Oleh</th><th>Aksi</th><th>Detail</th></tr></thead>
+        <tbody id="list_log"></tbody></table></div></div>
+    </section>
+  </main>
+</div>
+
+<div id="modal" class="modal" hidden>
+  <div class="modal-box"><button class="btn ghost close" data-close>Tutup</button><div id="modalBody"></div></div>
+</div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="script.js"></script>
+</body>
+</html>
