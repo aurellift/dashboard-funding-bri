@@ -9,7 +9,8 @@
 /* ---------- 1. PENGATURAN ---------- */
 const PRODUK = ['tabungan', 'giro', 'deposito'];
 const LBL = { tabungan: 'Tabungan', giro: 'Giro', deposito: 'Deposito' };
-const BOSS_PIN = 'atasan123'; // PIN koordinator (ubah sesuai kebutuhan)
+const DEFAULT_BOSS_PIN = 'atasan123';
+const DEFAULT_HELPDESK = { email: 'bri@bri.co.id', phone: '14017' };
 
 /* ---------- 2. PENYIMPANAN ----------
    Semua akses data lewat objek Storage ini.
@@ -42,7 +43,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const fmtDate = d => new Date(d + 'T00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
 const normalizeCustomerName = name => String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
 const fmtShort = d => d.split('-').reverse().join('/');
-const pegOf = id => DB.pegawai.find(p => p.id === id) || { nama: '(dihapus)', kodeUker: '-' };
+const pegOf = id => DB.pegawai.find(p => p.id === id) || { nama: '(tidak ditemukan)', kodeUker: '-' };
+const activeEmployees = () => DB.pegawai.filter(p => p.active !== false);
 const isBoss = () => S && S.role === 'atasan';
 function toast(msg, err) {
   const t = $('#toast'); t.textContent = msg; t.className = 'toast' + (err ? ' err' : ''); t.hidden = false;
@@ -52,14 +54,15 @@ function log(aksi, detail) {
   DB.log.unshift({ id: uid(), waktu: new Date().toISOString(), pegawaiId: S.pegawaiId || null, aksi, detail });
   DB.log = DB.log.slice(0, 500); save('log');
 }
+const getBossPin = () => Storage.getObj('bossPin') || DEFAULT_BOSS_PIN;
 
 /* ---------- DATA CONTOH (hanya saat pertama kali dibuka) ---------- */
 if (!localStorage.getItem('bri_pegawai')) {
   const t0 = today(), y = isoLocal(Date.now() - 864e5);
   DB.pegawai = [
-    { id: 'p1', nama: 'Andi Pratama', kodeUker: 'UK-001', pin: '1234' },
-    { id: 'p2', nama: 'Siti Rahayu', kodeUker: 'UK-002', pin: '1234' },
-    { id: 'p3', nama: 'Budi Santoso', kodeUker: 'UK-001', pin: '1234' }
+    { id: 'p1', nama: 'Andi Pratama', kodeUker: 'UK-001', pin: '1234', active: true },
+    { id: 'p2', nama: 'Siti Rahayu', kodeUker: 'UK-002', pin: '1234', active: true },
+    { id: 'p3', nama: 'Budi Santoso', kodeUker: 'UK-001', pin: '1234', active: true }
   ];
   const T = (p, d, a, b, c) => ({ id: uid(), pegawaiId: p, tanggal: d, tabungan: a, giro: b, deposito: c });
   DB.target = [T('p1', t0, 5e8, 3e8, 2e8), T('p2', t0, 4e8, 2e8, 1e8), T('p1', y, 3e8, 2e8, 1e8)];
@@ -73,6 +76,15 @@ if (!localStorage.getItem('bri_pegawai')) {
   DB.referal = [{ id: uid(), pegawaiId: 'p1', tanggal: t0, namaNasabah: 'Steven (contoh)', produkAnak: 'Kartu Kredit BRI', status: 'Berhasil' }];
   COLS.forEach(save);
 }
+
+let migratedEmployeeStatus = false;
+DB.pegawai.forEach(p => {
+  if (typeof p.active === 'undefined') {
+    p.active = true;
+    migratedEmployeeStatus = true;
+  }
+});
+if (migratedEmployeeStatus) save('pegawai');
 
 const dateMigrationKey = 'date_20261129_to_20260602';
 if (!Storage.getObj(dateMigrationKey)) {
@@ -99,6 +111,7 @@ let F = { ...F0 };
 let mode = 'pegawai';
 let LAST = [];
 let dashboardEditSourceDate = null;
+let rankingBy = 'pegawai';
 
 function fillLogin() {
   $('#lgPeg').value = '';
@@ -107,7 +120,7 @@ function fillLogin() {
 const normalizeLoginValue = value => String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('id');
 function updateLoginSuggestions() {
   const query = normalizeLoginValue($('#lgPeg').value);
-  $('#lgPegOptions').innerHTML = query ? DB.pegawai
+  $('#lgPegOptions').innerHTML = query ? activeEmployees()
     .filter(p => normalizeLoginValue(`${p.nama} (${p.kodeUker})`).includes(query))
     .map(p => `<option value="${esc(p.nama)} (${esc(p.kodeUker)})" data-id="${esc(p.id)}"></option>`).join('') : '';
 }
@@ -122,7 +135,7 @@ function startApp() {
   $('#login').hidden = true; $('#app').hidden = false;
   $$('#nav [data-emp]').forEach(b => b.hidden = isBoss());
   $$('#nav [data-boss]').forEach(b => b.hidden = !isBoss());
-  $('#whoName').textContent = isBoss() ? 'Koordinator' : pegOf(S.pegawaiId).nama;
+  $('#whoName').textContent = isBoss() ? 'Manager' : pegOf(S.pegawaiId).nama;
   $('#whoSub').textContent = isBoss() ? 'Melihat semua data' : 'UKER ' + pegOf(S.pegawaiId).kodeUker;
   F = { ...F0 }; D = ''; dashboardEditSourceDate = null;
   Object.keys(E).forEach(k => E[k] = null);
@@ -131,18 +144,19 @@ function startApp() {
   $$('[data-filters]').forEach(el => el.innerHTML = filtersHTML());
   syncFilters();
   go(isBoss() ? 'dashboard' : 'input');
+  checkInputReminder();
 }
 $('#lgPeg').addEventListener('input', updateLoginSuggestions);
 $('#loginForm').addEventListener('submit', e => {
   e.preventDefault();
   const role = document.querySelector('input[name=role]:checked').value, pin = $('#lgPin').value.trim();
   if (role === 'atasan') {
-    if (!$('#lgCoord').value.trim()) return toast('Masukkan username atau ID koordinator', true);
-    if (pin !== BOSS_PIN) return toast('Password yang anda masukan salah!', true);
+    if (!$('#lgCoord').value.trim()) return toast('Masukkan username atau ID manager', true);
+    if (pin !== getBossPin()) return toast('Password yang anda masukan salah!', true);
     S = { role: 'atasan' };
   } else {
     const entered = normalizeLoginValue($('#lgPeg').value);
-    const matches = DB.pegawai.filter(p =>
+    const matches = activeEmployees().filter(p =>
       [p.nama, p.kodeUker, `${p.nama} (${p.kodeUker})`]
         .some(value => normalizeLoginValue(value) === entered));
     const p = matches.length === 1 ? matches[0] : null;
@@ -159,7 +173,212 @@ $('#togglePin').addEventListener('click', () => {
   $('#togglePin').setAttribute('aria-label', visible ? 'Sembunyikan PIN' : 'Tampilkan PIN');
   $('#togglePin').setAttribute('aria-pressed', String(visible));
 });
-$('#logout').addEventListener('click', () => { S = null; Storage.setObj('session', null); $('#app').hidden = true; $('#login').hidden = false; fillLogin(); });
+$('#logout').addEventListener('click', () => {
+  if (!window.confirm('Apakah anda yakin ingin keluar dari halaman?')) return;
+  S = null;
+  Storage.setObj('session', null);
+  $('#app').hidden = true;
+  $('#login').hidden = false;
+  fillLogin();
+});
+
+/* ---------- PENGATURAN AKUN ---------- */
+function openSettings() {
+  showSettingsMenu();
+  $('#modal').hidden = false;
+}
+function showSettingsMenu() {
+  const options = [
+    ['detail', 'Detail data', 'Ubah nama, PN/NIP, jabatan, dan unit kerja'],
+    ['password', 'Password', 'Ubah password akun'],
+    ['reminder', 'Pengingat', 'Atur pengingat Input Harian'],
+    ['guide', 'Panduan', 'Panduan penggunaan dan kontak Helpdesk IT']
+  ];
+  const icons = {
+    detail: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"></circle><path d="M3.5 19v-1.2A4.8 4.8 0 0 1 8.3 13h1.4a4.8 4.8 0 0 1 4.8 4.8V19"></path><path d="M16 5.5a3 3 0 0 1 0 5.8M17 13.3a4.7 4.7 0 0 1 3.5 4.5V19"></path></svg>',
+    password: '<svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"></path></svg>',
+    reminder: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>',
+    guide: '<svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22z"></path><path d="M4 5.5v14A2.5 2.5 0 0 1 6.5 17H20M8 7h8M8 10h7"></path></svg>'
+  };
+  $('#modalBody').innerHTML = `
+    <h3>Pengaturan</h3>
+    <div class="settings-options">${options.map(([key, title, description]) =>
+      `<button class="settings-option" type="button" data-setting-section="${key}">
+        <span class="settings-option-icon" aria-hidden="true">${icons[key]}</span>
+        <span><b>${title}</b><small>${description}</small></span><span class="settings-chevron" aria-hidden="true">›</span>
+      </button>`).join('')}
+    </div>
+    <button class="btn ghost settings-close" type="button" data-close>Tutup</button>`;
+}
+function settingsSection(title, content) {
+  $('#modalBody').innerHTML = `
+    <div class="settings-heading">
+      <button class="btn ghost settings-back" type="button" data-setting-menu aria-label="Kembali ke menu pengaturan">‹ Kembali</button>
+      <h3>${title}</h3>
+    </div>
+    ${content}
+    <button class="btn ghost settings-close" type="button" data-close>Tutup</button>`;
+}
+function showSettingsSection(section) {
+  const reminders = Storage.getObj('inputReminders') || {};
+  const appSettings = Storage.getObj('appSettings') || {};
+  const savedHelpdesk = appSettings.helpdesk || {};
+  const helpdesk = {
+    email: savedHelpdesk.email || DEFAULT_HELPDESK.email,
+    phone: savedHelpdesk.phone || DEFAULT_HELPDESK.phone
+  };
+  const employees = activeEmployees().slice().sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+  const reminderEmployeeId = isBoss() ? employees[0] && employees[0].id : S.pegawaiId;
+  const reminder = reminderEmployeeId ? reminders[reminderEmployeeId] || {} : {};
+  const profile = isBoss() ? employees[0] : pegOf(S.pegawaiId);
+  const profileFields = isBoss() ? `
+    <label>Pilih pegawai<select id="settingsEmployee">${employees.map(p => `<option value="${esc(p.id)}">${esc(p.nama)} (${esc(p.kodeUker)})</option>`).join('')}</select></label>` : '';
+  if (section === 'detail') {
+    settingsSection('Detail data', `
+      <form id="settingsProfileForm" class="settings-form">
+        ${profileFields}
+        <label>Nama<input id="settingsName" maxlength="100" required></label>
+        <label>PN / NIP<input id="settingsPn" maxlength="40"></label>
+        <label>Jabatan<input id="settingsJabatan" maxlength="100"></label>
+        <label>Kode UKER / Unit Kerja<input id="settingsUker" maxlength="60" required></label>
+        <button class="btn primary" type="submit">Simpan detail pegawai</button>
+      </form>`);
+    populateSettingsProfile(profile);
+  } else if (section === 'password') {
+    settingsSection('Password', `
+      <form id="settingsPasswordForm" class="settings-form">
+        <label>Password saat ini<input id="settingsCurrentPassword" type="password" autocomplete="current-password" required></label>
+        <label>Password baru<input id="settingsNewPassword" type="password" autocomplete="new-password" required></label>
+        <label>Ulangi password baru<input id="settingsConfirmPassword" type="password" autocomplete="new-password" required></label>
+        <p class="muted">${isBoss() ? 'Gunakan minimal 6 karakter.' : 'Password pegawai harus berupa 4–8 angka.'}</p>
+        <button class="btn primary" type="submit">Simpan password</button>
+      </form>`);
+  } else if (section === 'reminder') {
+    settingsSection('Pengingat', employees.length ? `
+      <form id="settingsReminderForm" class="settings-form">
+        ${isBoss() ? `<label>Pilih pegawai<select id="settingsReminderEmployee">${employees.map(p => `<option value="${esc(p.id)}">${esc(p.nama)} (${esc(p.kodeUker)})</option>`).join('')}</select></label>` : ''}
+        <label class="check-label"><input id="reminderEnabled" type="checkbox" ${reminder.enabled ? 'checked' : ''}> Aktifkan pengingat otomatis</label>
+        <label>Ingatkan setelah pukul<input id="reminderTime" type="time" value="${esc(reminder.time || '17:00')}" required></label>
+        <p class="muted">Pengingat berjalan saat dashboard terbuka. Notifikasi browser memerlukan izin; jika tidak diizinkan, pengingat tampil di halaman.</p>
+        <button class="btn primary" type="submit">Simpan pengingat</button>
+      </form>` : '<p class="muted">Belum ada data pegawai untuk diatur.</p>');
+    const employeeSelect = $('#settingsReminderEmployee');
+    if (employeeSelect) employeeSelect.addEventListener('change', () => populateReminderSettings(employeeSelect.value));
+  } else if (section === 'guide') {
+    settingsSection('Panduan', `
+      <ol class="guide-list">
+        <li>Masuk sebagai pegawai, lalu buka <b>Input Harian</b>.</li>
+        <li>Pilih tanggal, isi target funding, kemudian masukkan realisasi nasabah, akuisisi, dan referal yang relevan.</li>
+        <li>Periksa data yang telah dimasukkan, lalu pilih <b>Selesai</b> untuk menyimpan input harian.</li>
+        <li>Buka <b>Hasil Kinerja</b> atau <b>Rekapitulasi</b> untuk melihat pencapaian dan mengekspor atau mencetak rekap.</li>
+        <li>Pastikan tanggal dan nilai dana benar sebelum menyimpan. Hubungi Helpdesk IT jika terjadi kendala teknis.</li>
+      </ol>
+      <section class="settings-section">
+        <h4>Kontak Helpdesk IT</h4>
+        ${isBoss() ? `<form id="settingsHelpdeskForm" class="settings-form">
+        <label>Email Helpdesk<input id="helpdeskEmail" type="email" maxlength="120" value="${esc(helpdesk.email || '')}" placeholder="helpdesk@perusahaan.co.id"></label>
+        <label>Telepon / kanal bantuan<input id="helpdeskPhone" maxlength="120" value="${esc(helpdesk.phone || '')}" placeholder="Nomor telepon atau kanal internal"></label>
+        <p class="muted">Kontak ini akan ditampilkan kepada pegawai. Isi dengan kontak Helpdesk IT resmi.</p>
+        <button class="btn primary" type="submit">Simpan kontak</button>
+      </form>` : `<p>${helpdesk.email ? `Email: <a href="mailto:${esc(helpdesk.email)}">${esc(helpdesk.email)}</a>` : 'Email Helpdesk belum diatur.'}</p>
+        <p>${helpdesk.phone ? `Telepon / kanal bantuan: <b>${esc(helpdesk.phone)}</b>` : 'Kontak telepon / kanal bantuan belum diatur.'}</p>
+        <p class="muted">Hubungi Helpdesk IT melalui kontak resmi yang ditetapkan manager apabila mengalami kendala teknis saat input realisasi dana.</p>`}
+      </section>`);
+  }
+}
+function populateSettingsProfile(profile) {
+  if (!profile) return;
+  $('#settingsName').value = profile.nama || '';
+  $('#settingsPn').value = profile.pn || '';
+  $('#settingsJabatan').value = profile.jabatan || '';
+  $('#settingsUker').value = profile.kodeUker || '';
+}
+function populateReminderSettings(employeeId) {
+  const reminder = (Storage.getObj('inputReminders') || {})[employeeId] || {};
+  $('#reminderEnabled').checked = Boolean(reminder.enabled);
+  $('#reminderTime').value = reminder.time || '17:00';
+}
+function saveSettingsPassword(e) {
+  e.preventDefault();
+  const current = $('#settingsCurrentPassword').value;
+  const next = $('#settingsNewPassword').value;
+  const confirmNext = $('#settingsConfirmPassword').value;
+  const employee = !isBoss() ? pegOf(S.pegawaiId) : null;
+  const oldPassword = isBoss() ? getBossPin() : employee.pin;
+  if (current !== oldPassword) return toast('Password saat ini tidak sesuai', true);
+  if (next !== confirmNext) return toast('Konfirmasi password baru tidak sama', true);
+  if (isBoss() ? next.length < 6 || next.length > 32 : !/^\d{4,8}$/.test(next)) {
+    return toast(isBoss() ? 'Password manager harus 6–32 karakter' : 'Password pegawai harus 4–8 angka', true);
+  }
+  if (isBoss()) Storage.setObj('bossPin', next);
+  else { employee.pin = next; save('pegawai'); }
+  log('Ubah password akun', isBoss() ? 'Manager' : pegOf(S.pegawaiId).nama);
+  $('#settingsPasswordForm').reset();
+  toast('Password berhasil diubah');
+}
+function saveSettingsProfile(e) {
+  e.preventDefault();
+  const id = isBoss() ? $('#settingsEmployee').value : S.pegawaiId;
+  const profile = DB.pegawai.find(p => p.id === id);
+  if (!profile) return toast('Data pegawai tidak ditemukan', true);
+  const nama = $('#settingsName').value.trim();
+  const pn = $('#settingsPn').value.trim();
+  const jabatan = $('#settingsJabatan').value.trim();
+  const kodeUker = $('#settingsUker').value.trim();
+  if (!nama || !kodeUker) return toast('Nama dan kode UKER wajib diisi', true);
+  Object.assign(profile, { nama, pn, jabatan, kodeUker });
+  save('pegawai');
+  log('Ubah detail pegawai', `${nama} (${kodeUker})`);
+  if (S.role === 'pegawai') {
+    $('#whoName').textContent = profile.nama;
+    $('#whoSub').textContent = 'UKER ' + profile.kodeUker;
+    if (cur === 'input') renderInput();
+  }
+  $$('[data-filters]').forEach(el => el.innerHTML = filtersHTML());
+  syncFilters();
+  toast('Detail pegawai berhasil disimpan');
+}
+async function saveSettingsReminder(e) {
+  e.preventDefault();
+  const enabled = $('#reminderEnabled').checked;
+  const time = $('#reminderTime').value;
+  if (!time) return toast('Pilih waktu pengingat', true);
+  if (enabled && 'Notification' in window && Notification.permission === 'default') {
+    await Notification.requestPermission();
+  }
+  const reminders = Storage.getObj('inputReminders') || {};
+  const employeeId = isBoss() ? $('#settingsReminderEmployee').value : S.pegawaiId;
+  if (!activeEmployees().some(p => p.id === employeeId)) return toast('Pilih pegawai aktif yang valid', true);
+  reminders[employeeId] = { enabled, time };
+  Storage.setObj('inputReminders', reminders);
+  toast(enabled ? 'Pengingat otomatis diaktifkan' : 'Pengingat otomatis dinonaktifkan');
+  if (employeeId === S.pegawaiId) checkInputReminder();
+}
+function saveSettingsHelpdesk(e) {
+  e.preventDefault();
+  const appSettings = Storage.getObj('appSettings') || {};
+  appSettings.helpdesk = { email: $('#helpdeskEmail').value.trim(), phone: $('#helpdeskPhone').value.trim() };
+  Storage.setObj('appSettings', appSettings);
+  log('Ubah kontak Helpdesk IT', appSettings.helpdesk.email || appSettings.helpdesk.phone || 'Kontak dikosongkan');
+  toast('Kontak Helpdesk berhasil disimpan');
+}
+function checkInputReminder() {
+  if (!canEdit()) return;
+  const reminder = (Storage.getObj('inputReminders') || {})[S.pegawaiId];
+  if (!reminder || !reminder.enabled || !reminder.time) return;
+  const now = new Date();
+  if (now.toTimeString().slice(0, 5) < reminder.time) return;
+  const date = today();
+  if ((Storage.getObj('inputDone') || {})[S.pegawaiId] === date) return;
+  const sent = Storage.getObj('reminderSent') || {};
+  if (sent[S.pegawaiId] === date) return;
+  const message = 'Anda belum menyelesaikan Input Harian hari ini.';
+  if ('Notification' in window && Notification.permission === 'granted') new Notification('Pengingat Input Harian', { body: message });
+  else toast(message);
+  sent[S.pegawaiId] = date;
+  Storage.setObj('reminderSent', sent);
+}
+$('#openSettings').addEventListener('click', openSettings);
 
 /* ---------- NAVIGASI ---------- */
 function go(p) {
@@ -312,6 +531,9 @@ function finishInputDay() {
 
   if (saveTargetInput) saveTarget();
   Object.keys(KIND).forEach(k => { if (pending[k].hasInput) saveItem(k); });
+  const completed = Storage.getObj('inputDone') || {};
+  completed[S.pegawaiId] = D;
+  Storage.setObj('inputDone', completed);
   go('dashboard');
   toast('Input harian berhasil disimpan');
 }
@@ -380,12 +602,12 @@ const total = () => agg(() => 'all')[0] || fin(mk());
 
 /* ---------- FILTER ---------- */
 function filtersHTML() {
-  const ukers = [...new Set(DB.pegawai.map(p => p.kodeUker))];
+  const ukers = [...new Set(activeEmployees().map(p => p.kodeUker))];
   const opt = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
   const b = isBoss();
   return `<label>Dari tanggal<input type="date" data-f="from"></label>
   <label>Sampai tanggal<input type="date" data-f="to"></label>` +
-    (b ? `<label>Pegawai<select data-f="peg">${opt('', 'Semua')}${DB.pegawai.map(p => opt(p.id, p.nama)).join('')}</select></label>
+    (b ? `<label>Pegawai<select data-f="peg">${opt('', 'Semua')}${activeEmployees().map(p => opt(p.id, p.nama)).join('')}</select></label>
   <label>Kode UKER<select data-f="uker">${opt('', 'Semua')}${ukers.map(u => opt(u, u)).join('')}</select></label>` : '') +
     `<label>Produk<select data-f="produk">${opt('', 'Semua')}${PRODUK.map(p => opt(p, LBL[p])).join('')}</select></label>` +
     (b ? `<label>Cari<input data-f="q" placeholder="Nama / UKER"></label>` : '') +
@@ -447,10 +669,61 @@ function renderDashboard() {
   const byD = agg(r => r.tanggal).sort((a, b) => a.d1.localeCompare(b.d1));
   chart('c4', 'line', { labels: byD.map(g => fmtShort(g.d1)), datasets: [{ label: 'Target', data: byD.map(g => g.T), borderColor: GRAY, tension: .25 }, { label: 'Realisasi', data: byD.map(g => g.R), borderColor: ORANGE, backgroundColor: ORANGE, tension: .25 }] });
   chart('c5', 'doughnut', { labels: PRODUK.map(p => LBL[p]), datasets: [{ data: PRODUK.map(p => T.r[p]), backgroundColor: [BLUE, LIGHT, ORANGE] }] });
+  renderRankingChart();
 
   const rs = agg(r => r.pegawaiId + '|' + r.tanggal)
     .sort((a, b) => b.d1.localeCompare(a.d1) || pegOf(a.pid).nama.localeCompare(pegOf(b.pid).nama));
-  LAST = rs; $('#dashTable').innerHTML = tableHTML(rs, { dashboard: !isBoss() });
+  LAST = rs; $('#dashTable').innerHTML = tableHTML(rs, { dashboard: !isBoss(), hideEmployee: !isBoss() });
+}
+function renderRankingChart() {
+  const card = $('#rankingCard');
+  card.hidden = !isBoss();
+  if (!isBoss()) {
+    if (CH.c6) { CH.c6.destroy(); delete CH.c6; }
+    return;
+  }
+  $('#rankingBy').value = rankingBy;
+  const grouped = new Map();
+  agg(r => r.pegawaiId).forEach(g => {
+    const employee = pegOf(g.pid);
+    const key = rankingBy === 'uker' ? employee.kodeUker : g.pid;
+    const label = rankingBy === 'uker' ? employee.kodeUker : employee.nama;
+    const item = grouped.get(key) || { label, target: 0, realization: 0 };
+    item.target += g.T;
+    item.realization += g.R;
+    grouped.set(key, item);
+  });
+  const ranked = [...grouped.values()]
+    .filter(item => item.target > 0)
+    .sort((a, b) => b.realization / b.target - a.realization / a.target || a.label.localeCompare(b.label, 'id'))
+    .slice(0, 10);
+  $('#rankingTitle').textContent = `Peringkat pencapaian per ${rankingBy === 'uker' ? 'UKER' : 'pegawai'} (Top 10)`;
+  $('#rankingEmpty').hidden = ranked.length > 0;
+  $('#rankingChartWrap').hidden = ranked.length === 0;
+  if (!ranked.length) {
+    if (CH.c6) { CH.c6.destroy(); delete CH.c6; }
+    return;
+  }
+  $('#rankingChartWrap').style.height = `${Math.max(200, ranked.length * 24)}px`;
+  if (typeof Chart === 'undefined') return;
+  if (CH.c6) CH.c6.destroy();
+  CH.c6 = new Chart($('#c6'), {
+    type: 'bar',
+    data: {
+      labels: ranked.map(item => item.label),
+      datasets: [{ label: 'Pencapaian', data: ranked.map(item => item.realization / item.target * 100), backgroundColor: BLUE }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: context => `Pencapaian: ${context.parsed.x.toLocaleString('id-ID', { maximumFractionDigits: 1 })}%` } }
+      },
+      scales: { x: { beginAtZero: true, ticks: { callback: value => `${value}%` } } }
+    }
+  });
 }
 function editDashboardDay(pegawaiId, tanggal) {
   if (!canEdit() || pegawaiId !== S.pegawaiId) return toast('Anda hanya dapat mengubah data sendiri', true);
@@ -481,8 +754,9 @@ function deleteDashboardDay(pegawaiId, tanggal) {
 /* ---------- 8. REKAP ---------- */
 function tableHTML(rs, o = {}) {
   const ps = F.produk ? [F.produk] : PRODUK, multi = ps.length > 1;
+  const columnCount = (o.hideEmployee ? 0 : 2) + 1 + ps.length * 3 + (multi ? 3 : 0) + 3 + (o.detail ? 1 : 0) + (o.dashboard ? 1 : 0);
   const sub = '<th class="r">Target</th><th class="r">Realisasi</th><th>%</th>';
-  const head = '<tr><th rowspan="2">Pegawai</th><th rowspan="2">UKER</th><th rowspan="2">Tanggal</th>' +
+  const head = '<tr>' + (o.hideEmployee ? '' : '<th class="sticky-name" rowspan="2">Pegawai</th><th rowspan="2">UKER</th>') + '<th rowspan="2">Tanggal</th>' +
     ps.map(p => `<th colspan="3">${LBL[p]}</th>`).join('') + (multi ? '<th colspan="3">Total</th>' : '') +
     '<th rowspan="2" class="r">Nasabah</th><th rowspan="2" class="r">Akuisisi</th><th rowspan="2" class="r">Referal</th>' +
     (o.detail ? '<th rowspan="2"></th>' : '') + (o.dashboard ? '<th rowspan="2">Aksi</th>' : '') +
@@ -490,8 +764,8 @@ function tableHTML(rs, o = {}) {
   const c = (t, r) => `<td class="r" title="${rp(t)}">${short(t)}</td><td class="r" title="${rp(r)}">${short(r)}</td><td><span class="pc ${t ? (r >= t ? 'ok' : r >= t * .5 ? 'mid' : 'low') : ''}">${pct(r, t)}</span></td>`;
   const row = (g, tot) => {
     const one = g.pids.size === 1;
-    return `<tr class="${tot ? 'tot' : ''}"><td>${tot ? 'Total keseluruhan' : one ? esc(pegOf(g.pid).nama) : g.pids.size + ' pegawai'}</td>
-    <td>${one && !tot ? esc(pegOf(g.pid).kodeUker) : '-'}</td>
+    return `<tr class="${tot ? 'tot' : ''}">${o.hideEmployee ? '' : `<td class="sticky-name">${tot ? 'Total keseluruhan' : one ? esc(pegOf(g.pid).nama) : g.pids.size + ' pegawai'}</td>
+    <td>${one && !tot ? esc(pegOf(g.pid).kodeUker) : '-'}</td>`}
     <td>${g.d2 ? (g.d1 === g.d2 ? fmtShort(g.d1) : fmtShort(g.d1) + ' - ' + fmtShort(g.d2)) : '-'}</td>
     ${ps.map(p => c(g.t[p], g.r[p])).join('')}${multi ? c(g.T, g.R) : ''}
     <td class="r">${g.n}</td><td class="r">${g.a}</td><td class="r">${g.f}</td>
@@ -499,11 +773,15 @@ function tableHTML(rs, o = {}) {
     ${o.dashboard ? `<td>${tot ? '' : `<button class="btn sm ghost" data-dashboard-edit="${esc(g.pid)}" data-date="${esc(g.d1)}">Edit</button> <button class="btn sm danger" data-dashboard-delete="${esc(g.pid)}" data-date="${esc(g.d1)}">Hapus</button>`}</td>` : ''}</tr>`;
   };
   const body = rs.length ? rs.map(g => row(g)).join('') + (o.total ? row(total(), true) : '')
-    : `<tr><td colspan="20" class="empty">Belum ada data pada filter ini.</td></tr>`;
+    : `<tr><td colspan="${columnCount}" class="empty">Belum ada data pada filter ini.</td></tr>`;
   return `<table><thead>${head}</thead><tbody>${body}</tbody></table>`;
 }
 function renderRekap() {
-  $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+  if (!isBoss() && mode === 'pegawai') mode = 'harian';
+  $$('.tabs button').forEach(b => {
+    b.hidden = b.dataset.mode === 'pegawai' && !isBoss();
+    b.classList.toggle('on', b.dataset.mode === mode);
+  });
   let rs;
   if (mode === 'harian') rs = agg(r => r.tanggal).sort((a, b) => b.d1.localeCompare(a.d1));
   else if (mode === 'periode') rs = agg(r => r.pegawaiId).sort((a, b) => (b.T ? b.R / b.T : 0) - (a.T ? a.R / a.T : 0));
@@ -541,36 +819,41 @@ function renderPegawai() {
     a.kodeUker.localeCompare(b.kodeUker, 'id', { numeric: true, sensitivity: 'base' }) ||
     a.nama.localeCompare(b.nama, 'id', { sensitivity: 'base' }));
   $('#list_pegawai').innerHTML = sortedPegawai.length ? sortedPegawai.map(p =>
-    `<tr><td>${esc(p.nama)}</td><td>${esc(p.kodeUker)}</td><td>••••</td><td class="act"><button class="btn sm ghost" data-pgedit="${p.id}">Ubah</button> <button class="btn sm danger" data-pgdel="${p.id}">Hapus</button></td></tr>`).join('')
-    : '<tr><td colspan="4" class="empty">Belum ada pegawai.</td></tr>';
+    `<tr><td>${esc(p.nama)}</td><td>${esc(p.pn || '-')}</td><td>${esc(p.jabatan || '-')}</td><td>${esc(p.kodeUker)}</td><td>••••</td><td><span class="status-badge ${p.active === false ? 'inactive' : 'active'}">${p.active === false ? 'Nonaktif' : 'Aktif'}</span></td><td class="act"><button class="btn sm ghost" data-pgedit="${p.id}">Edit</button> <button class="btn sm ${p.active === false ? 'primary' : 'danger'}" data-pgtoggle="${p.id}">${p.active === false ? 'Aktifkan' : 'Nonaktifkan'}</button></td></tr>`).join('')
+    : '<tr><td colspan="7" class="empty">Belum ada pegawai.</td></tr>';
 }
 $('#pgForm').addEventListener('submit', e => {
   e.preventDefault();
-  const nama = $('#pg_nama').value.trim(), uker = $('#pg_uker').value.trim(), pin = $('#pg_pin').value.trim();
+  const nama = $('#pg_nama').value.trim(), pn = $('#pg_pn').value.trim(), jabatan = $('#pg_jabatan').value.trim();
+  const uker = $('#pg_uker').value.trim(), pin = $('#pg_pin').value.trim();
   if (!nama || !uker) return toast('Nama dan kode UKER wajib diisi', true);
   if (pin && !/^\d{4,8}$/.test(pin)) return toast('PIN harus 4-8 angka', true);
   if (editPeg) {
-    const p = DB.pegawai.find(x => x.id === editPeg); Object.assign(p, { nama, kodeUker: uker }); if (pin) p.pin = pin;
+    const p = DB.pegawai.find(x => x.id === editPeg); Object.assign(p, { nama, pn, jabatan, kodeUker: uker }); if (pin) p.pin = pin;
     log('Ubah pegawai', nama);
-  } else { DB.pegawai.push({ id: uid(), nama, kodeUker: uker, pin: pin || '1234' }); log('Tambah pegawai', nama); }
+  } else { DB.pegawai.push({ id: uid(), nama, pn, jabatan, kodeUker: uker, pin: pin || '1234', active: true }); log('Tambah pegawai', nama); }
   save('pegawai'); resetPeg(); $$('[data-filters]').forEach(el => el.innerHTML = filtersHTML()); syncFilters();
   toast('Data pegawai disimpan'); renderPegawai();
 });
-function resetPeg() { editPeg = null; ['nama', 'uker', 'pin'].forEach(f => $('#pg_' + f).value = ''); $('#pgSave').textContent = 'Tambah pegawai'; $('#pgCancel').hidden = true; }
+function resetPeg() { editPeg = null; ['nama', 'pn', 'jabatan', 'uker', 'pin'].forEach(f => $('#pg_' + f).value = ''); $('#pgSave').textContent = 'Tambah pegawai'; $('#pgCancel').hidden = true; }
 $('#pgCancel').addEventListener('click', resetPeg);
-function delPeg(id) {
-  const p = pegOf(id);
-  if (!confirm(`Hapus pegawai "${p.nama}"? Seluruh target, nasabah, dan aktivitasnya ikut terhapus.`)) return;
-  DB.pegawai = DB.pegawai.filter(x => x.id !== id);
-  ['target', 'nasabah', 'akuisisi', 'referal'].forEach(k => { DB[k] = DB[k].filter(x => x.pegawaiId !== id); save(k); });
-  save('pegawai'); log('Hapus pegawai', p.nama);
+function togglePeg(id) {
+  const p = DB.pegawai.find(x => x.id === id);
+  if (!p) return toast('Data pegawai tidak ditemukan', true);
+  const akanAktif = p.active === false;
+  const pesan = akanAktif
+    ? `Aktifkan kembali pegawai "${p.nama}"?`
+    : `Nonaktifkan pegawai "${p.nama}"? Data target, nasabah, dan aktivitas akan tetap tersimpan.`;
+  if (!confirm(pesan)) return;
+  p.active = akanAktif;
+  save('pegawai'); log(akanAktif ? 'Aktifkan pegawai' : 'Nonaktifkan pegawai', p.nama);
   $$('[data-filters]').forEach(el => el.innerHTML = filtersHTML()); syncFilters();
-  toast('Pegawai dihapus'); renderPegawai();
+  toast(akanAktif ? 'Pegawai diaktifkan kembali' : 'Pegawai dinonaktifkan'); renderPegawai();
 }
 function renderLog() {
   const rows = DB.log.filter(x => isBoss() || x.pegawaiId === S.pegawaiId).slice(0, 200);
   $('#list_log').innerHTML = rows.length ? rows.map(x =>
-    `<tr><td>${new Date(x.waktu).toLocaleString('id-ID')}</td><td>${x.pegawaiId ? esc(pegOf(x.pegawaiId).nama) : 'Koordinator'}</td><td>${esc(x.aksi)}</td><td>${esc(x.detail)}</td></tr>`).join('')
+    `<tr><td>${new Date(x.waktu).toLocaleString('id-ID')}</td><td>${x.pegawaiId ? esc(pegOf(x.pegawaiId).nama) : 'Manager'}</td><td>${esc(x.aksi)}</td><td>${esc(x.detail)}</td></tr>`).join('')
     : '<tr><td colspan="4" class="empty">Belum ada riwayat.</td></tr>';
 }
 
@@ -579,6 +862,8 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
   if (d.page) go(d.page);
+  else if (d.settingSection) showSettingsSection(d.settingSection);
+  else if (d.settingMenu !== undefined) showSettingsMenu();
   else if (d.dashboardDelete) deleteDashboardDay(d.dashboardDelete, d.date);
   else if (d.dashboardEdit) editDashboardDay(d.dashboardEdit, d.date);
   else if (d.save) saveItem(d.save);
@@ -589,17 +874,31 @@ document.addEventListener('click', e => {
   else if (d.detail) showDetail(d.detail);
   else if (d.pgedit) {
     const p = DB.pegawai.find(x => x.id === d.pgedit); editPeg = p.id;
-    $('#pg_nama').value = p.nama; $('#pg_uker').value = p.kodeUker; $('#pg_pin').value = '';
+    $('#pg_nama').value = p.nama; $('#pg_pn').value = p.pn || ''; $('#pg_jabatan').value = p.jabatan || '';
+    $('#pg_uker').value = p.kodeUker; $('#pg_pin').value = '';
     $('#pgSave').textContent = 'Simpan perubahan'; $('#pgCancel').hidden = false; $('#pg_nama').focus();
   }
-  else if (d.pgdel) delPeg(d.pgdel);
+  else if (d.pgtoggle) togglePeg(d.pgtoggle);
   else if (d.reset !== undefined) { F = { ...F0 }; syncFilters(); refresh(); }
   else if (d.close !== undefined) $('#modal').hidden = true;
 });
 ['input', 'change'].forEach(ev => document.addEventListener(ev, e => {
   const el = e.target;
   if (el.dataset.f) { F[el.dataset.f] = el.value; syncFilters(); refresh(); }
+  if (ev === 'change' && el.id === 'rankingBy') {
+    rankingBy = el.value;
+    renderRankingChart();
+  }
+  if (ev === 'change' && el.id === 'settingsEmployee') {
+    populateSettingsProfile(DB.pegawai.find(p => p.id === el.value));
+  }
 }));
+document.addEventListener('submit', e => {
+  if (e.target.id === 'settingsPasswordForm') saveSettingsPassword(e);
+  else if (e.target.id === 'settingsProfileForm') saveSettingsProfile(e);
+  else if (e.target.id === 'settingsReminderForm') saveSettingsReminder(e);
+  else if (e.target.id === 'settingsHelpdeskForm') saveSettingsHelpdesk(e);
+});
 document.addEventListener('input', e => {
   const el = e.target;
   if (el.classList.contains('rp')) { const n = num(el.value); el.value = n ? n.toLocaleString('id-ID') : ''; }
@@ -670,8 +969,10 @@ $('#finishInput').addEventListener('click', finishInputDay);
 $('#btnCsv').addEventListener('click', exportCSV);
 $('#btnPrint').addEventListener('click', () => window.print());
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') e.target.hidden = true; });
+window.setInterval(checkInputReminder, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkInputReminder(); });
 
 /* ---------- MULAI ---------- */
 fillLogin();
 syncLoginRole();
-if (S && (isBoss() || DB.pegawai.some(p => p.id === S.pegawaiId))) startApp();
+if (S && (isBoss() || DB.pegawai.some(p => p.id === S.pegawaiId && p.active !== false))) startApp();
