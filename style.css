@@ -54,6 +54,9 @@ input:focus,select:focus,button:focus-visible{outline:2px solid var(--b3);outlin
 .who{margin-top:auto;display:flex;flex-direction:column;gap:2px}
 .who small{color:#9DB8D6;margin-bottom:8px}
 .who .btn{background:transparent;color:#fff;border-color:#4F7AA8}
+.who-actions{display:flex;align-items:center;gap:8px}
+.settings-button{display:grid;place-items:center;padding:8px}
+.settings-button svg{width:20px;height:20px;fill:currentColor;stroke:none}
 main{padding:24px;min-width:0}
 .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:16px}
 .row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:14px 0}
@@ -96,14 +99,24 @@ main{padding:24px;min-width:0}
 .cards em{font-style:normal;font-size:12px;color:var(--mut);display:block}
 .charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .cv{position:relative;height:260px}
+.ranking-heading{margin-top:0}
+.ranking-heading label{min-width:180px;max-width:220px}
+.ranking-cv{height:240px}
 
 /* tabel */
 .tw{overflow-x:auto;margin-top:10px}
 table{width:100%;border-collapse:collapse;font-size:14px}
+#rekapTable table{border-collapse:separate;border-spacing:0}
 th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
 th{background:var(--b2);color:var(--b0);font-weight:600}
+#rekapTable .sticky-name{position:sticky;left:0;min-width:160px;z-index:1;background:#fff}
+#rekapTable th.sticky-name{z-index:2;background:var(--b2)}
+#rekapTable tr.tot td.sticky-name{background:var(--b2)}
 .r{text-align:right}
 td.act{text-align:right}
+.status-badge{display:inline-block;padding:3px 9px;border-radius:12px;font-size:12px;font-weight:700}
+.status-badge.active{background:#E4F3EA;color:var(--ok)}
+.status-badge.inactive{background:#FBEAE8;color:var(--low)}
 .empty{text-align:center;color:var(--mut);padding:20px}
 tr.tot td{font-weight:700;background:var(--b2)}
 .pc{font-weight:700}.pc.ok{color:var(--ok)}.pc.mid{color:var(--mid)}.pc.low{color:var(--low)}
@@ -121,6 +134,28 @@ tr.tot td{font-weight:700;background:var(--b2)}
 .modal-box{background:#fff;border-radius:12px;padding:20px;max-width:760px;width:100%;max-height:88vh;overflow:auto}
 .modal .close{float:right}
 .modal h3{margin-bottom:6px;color:var(--b0)}.modal h4{margin-top:16px}
+.settings-options{display:grid;gap:8px;margin-top:16px}
+.settings-option{display:grid;grid-template-columns:42px minmax(0,1fr) 20px;align-items:center;gap:12px;width:100%;padding:12px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--tx);text-align:left;font:inherit;cursor:pointer}
+.settings-option:hover{border-color:var(--b3);background:#F7FAFD}
+.settings-option-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:8px;background:var(--b2);color:var(--b1)}
+.settings-option-icon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.settings-option b,.settings-option small{display:block}
+.settings-option b{color:var(--b0)}
+.settings-option small{margin-top:2px;color:var(--mut);font-size:12px}
+.settings-chevron{color:var(--b1);font-size:24px;text-align:right}
+.settings-heading{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.settings-heading h3{margin:0}
+.settings-back{padding:6px 10px;white-space:nowrap}
+.settings-section{border-top:1px solid var(--line);padding-top:10px;margin-top:14px}
+.settings-section h4{color:var(--b0);margin:0 0 10px}
+.settings-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:end}
+.settings-form .muted{grid-column:1/-1;margin:0}
+.settings-form button{justify-self:start}
+.settings-form .check-label{flex-direction:row;align-items:center;gap:8px}
+.settings-form input[type=checkbox]{width:auto;margin:0}
+.guide-list{padding-left:22px;margin:0}
+.guide-list li+li{margin-top:5px}
+.settings-close{float:none!important;margin-top:16px}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--b0);color:#fff;padding:10px 18px;border-radius:8px;z-index:30}
 .toast.err{background:var(--low)}
 
@@ -140,6 +175,7 @@ tr.tot td{font-weight:700;background:var(--b2)}
  .login{padding:18px 14px}
  .login-box{padding:24px 20px;gap:13px}
  .login-box h1{font-size:21px}
+ .settings-form{grid-template-columns:1fr}
 }
 @media print{
  .side,.filters,.noprint,.btn,.toast{display:none!important}
