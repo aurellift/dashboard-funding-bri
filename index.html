@@ -19,12 +19,12 @@
     <p class="muted">Masuk untuk mencatat aktivitas, mengelola data, dan memantau pencapaian target kinerja RMFT.</p>
     <div class="seg">
       <label><input type="radio" name="role" value="pegawai" checked><span>Pegawai</span></label>
-      <label><input type="radio" name="role" value="atasan"><span>Koordinator</span></label>
+      <label><input type="radio" name="role" value="atasan"><span>Manager</span></label>
     </div>
     <label id="lgPegWrap">Username / ID Uker<input id="lgPeg" type="text" list="lgPegOptions" autocomplete="off" placeholder="Username / ID Uker" required>
       <datalist id="lgPegOptions"></datalist>
     </label>
-    <label id="lgCoordWrap" hidden>Username / ID Koordinator<input id="lgCoord" type="text" autocomplete="username" placeholder="Username / ID Koordinator"></label>
+    <label id="lgCoordWrap" hidden>Username / ID Manager<input id="lgCoord" type="text" autocomplete="username" placeholder="Username / ID Manager"></label>
     <label>Password
       <span class="pin-input">
         <input id="lgPin" type="password" autocomplete="current-password" placeholder="Password" required>
@@ -36,8 +36,8 @@
         </button>
       </span>
     </label>
-    <button id="loginSubmit" class="btn primary" type="submit">Masuk</button>
-    <p class="hint">Password Pegawai : 1234 | Password Koordinator : atasan123.</p>
+    <button id="loginSubmit" class="btn primary" type="submit">Login</button>
+    <p class="hint">Password awal akun demo: Pegawai 1234 | Manager atasan123. Password dapat diubah melalui Pengaturan.</p>
   </form>
 </div>
 
@@ -47,14 +47,21 @@
     <div class="brand"><img class="brand-logo sidebar-logo" src="assets/bri-sidebar.png" alt="Bank BRI — Melayani Dengan Setulus Hati"></div>
     <nav id="nav">
       <button data-page="input" data-emp>Input Harian</button>
-      <button data-page="dashboard">Dashboard</button>
+      <button data-page="dashboard">Hasil Kinerja</button>
       <button data-page="rekap">Rekapitulasi</button>
       <button data-page="pegawai" data-boss>Data Pegawai</button>
       <button data-page="riwayat">Riwayat Aktivitas</button>
     </nav>
     <div class="who">
       <b id="whoName"></b><small id="whoSub"></small>
-      <button id="logout" class="btn ghost">Keluar</button>
+      <div class="who-actions">
+        <button id="openSettings" class="btn ghost settings-button" type="button" aria-label="Pengaturan" title="Pengaturan">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path fill-rule="evenodd" d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.28 7.28 0 0 0-1.63-.94l-.36-2.54A.49.49 0 0 0 13.88 2h-3.76a.49.49 0 0 0-.49.42L9.27 4.96c-.59.23-1.14.55-1.63.94l-2.39-.96a.49.49 0 0 0-.61.22L2.72 8.48a.5.5 0 0 0 .12.64l2.03 1.58c-.05.3-.07.61-.07.94s.02.64.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.22.38.31.61.22l2.39-.96c.49.39 1.04.71 1.63.94l.36 2.54c.04.24.25.42.49.42h3.76c.24 0 .45-.18.49-.42l.36-2.54c.59-.23 1.14-.55 1.63-.94l2.39.96c.23.09.49 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58ZM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z"></path>
+          </svg>
+        </button>
+        <button id="logout" class="btn ghost">Log out</button>
+      </div>
     </div>
   </aside>
 
@@ -136,7 +143,7 @@
     <!-- ===== DASHBOARD ===== -->
     <section id="p-dashboard" class="page" hidden>
       <div class="dashboard-title">
-        <h2>Dashboard Pencapaian</h2>
+        <h2>Pencapaian Kinerja</h2>
         <div class="dashboard-import" data-boss hidden>
           <input id="importFundingFile" type="file" accept=".json,application/json" hidden>
           <button id="importFundingButton" class="btn ghost" type="button">Impor rekap</button>
@@ -149,7 +156,14 @@
         <div class="card"><h4>Tren realisasi per tanggal</h4><div class="cv"><canvas id="c4"></canvas></div></div>
         <div class="card"><h4>Komposisi dana</h4><div class="cv"><canvas id="c5"></canvas></div></div>
       </div>
-      <div class="card"><h4>Pencapaian setiap pegawai per hari</h4><div class="tw" id="dashTable"></div></div>
+      <div id="rankingCard" class="card" hidden>
+        <div class="row ranking-heading"><h4 id="rankingTitle">Peringkat pencapaian (Top 10)</h4>
+          <label>Peringkat berdasarkan<select id="rankingBy"><option value="pegawai">Pegawai</option><option value="uker">UKER</option></select></label>
+        </div>
+        <p id="rankingEmpty" class="empty" hidden>Tidak ada pencapaian dengan target pada filter ini.</p>
+        <div id="rankingChartWrap" class="cv ranking-cv"><canvas id="c6"></canvas></div>
+      </div>
+      <div class="card"><h4>Pencapaian pegawai per hari</h4><div class="tw" id="dashTable"></div></div>
     </section>
 
     <!-- ===== REKAP ===== -->
@@ -175,12 +189,14 @@
       <div class="card">
         <form id="pgForm" class="grid4">
           <label>Nama pegawai<input id="pg_nama" autocomplete="off"></label>
+          <label>PN / NIP<input id="pg_pn" autocomplete="off"></label>
+          <label>Jabatan<input id="pg_jabatan" autocomplete="off"></label>
           <label>Kode UKER<input id="pg_uker" autocomplete="off"></label>
           <label>PIN<input id="pg_pin" placeholder="Kosong = 1234" autocomplete="off"></label>
           <div class="end"><button type="button" class="btn ghost" id="pgCancel" hidden>Batal</button>
             <button class="btn primary" id="pgSave">Tambah pegawai</button></div>
         </form>
-        <div class="tw"><table><thead><tr><th>Nama</th><th>Kode UKER</th><th>PIN</th><th></th></tr></thead>
+        <div class="tw"><table><thead><tr><th>Nama</th><th>PN / NIP</th><th>Jabatan</th><th>Kode UKER</th><th>PIN</th><th>Status</th><th></th></tr></thead>
           <tbody id="list_pegawai"></tbody></table></div>
       </div>
     </section>
